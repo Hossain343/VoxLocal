@@ -70,7 +70,12 @@ jobs:
       - run: python scripts/prepare_voxlocal_flutter.py windows
       - name: Test audio and network helpers
         working-directory: voxlocal
-        run: flutter test
+        run: flutter test test/audio_network_test.dart
+      - name: Verify Windows microphone plugin registration
+        shell: pwsh
+        run: |
+          $registrant = Get-Content voxlocal/windows/flutter/generated_plugin_registrant.cc -Raw
+          if ($registrant -notmatch 'RecordWindowsPluginCApiRegisterWithRegistrar') { throw 'Windows microphone plugin is not registered' }
       - name: Build Rust voice engine
         run: cargo build --release -p voxlocal-engine --target x86_64-pc-windows-msvc
       - name: Build and package Windows app

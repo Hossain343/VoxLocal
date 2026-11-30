@@ -11,12 +11,12 @@
 - Mono 24 kHz PCM16 audio, split into 10 ms packets; PCM is the cross-platform baseline (Opus is not currently negotiated or implemented).
 - Live peer state (waiting, connected, muted, speaking), round-trip time, jitter estimate, and packet-loss estimate.
 - Microphone enable/stop, input-device selection where supported, mute, push-to-talk, live level meter, and local IP/port display.
-- Flutter UI for Android, iOS, and Windows, with platform microphone/network permissions and build workflows.
+- Flutter UI for Android, iOS, and Windows, with platform microphone/network permissions and build workflows. Microphone capture uses `record`; speaker playback uses the native SoLoud real-time PCM stream (Windows, Android and iOS).
 
 ## How to connect
 
 1. Put all devices on the **same Wi-Fi or hotspot**. Guest/client isolation must be off. A VPN can interfere with local routing.
-2. Start VoxLocal on each device. The app shows its IPv4 address and listening UDP port (default `45890`). The address list can contain several interfaces; choose the one belonging to the shared LAN.
+2. Start VoxLocal on each device. The app shows its IPv4 address and listening UDP port (default `45890`). The interface selector is for choosing the address to share (the engine listens on all interfaces); choose the Wi-Fi or Ethernet interface belonging to the shared LAN, then copy its IP and port.
 3. On each device, enter the other participant's `IP:port`, such as `192.168.1.24:45890`, and tap **+**. For a group, every participant adds every other participant. Audio is sent directly to the configured peers.
 4. Tap **Enable microphone** and grant microphone permission. Choose **Mute** or **PTT mode** as needed. In PTT mode, hold **HOLD TO TALK** to transmit.
 5. If the default UDP port is occupied, change **Listen on UDP port** before adding peers, then tell all participants the new port.
@@ -113,3 +113,9 @@ There is no Opus codec yet: this implementation deliberately uses PCM16 to keep 
 ## License
 
 MIT (see workspace crate manifests and repository history).
+
+### Audio troubleshooting
+
+Speaker playback initializes when the app starts. If no output device is available, select an active system output and use **Retry speaker**. Enable the microphone and grant OS permission; both peers must enter each other's explicit IPv4 address and UDP port. On Windows, check system microphone privacy settings as well as the selected input device. On Android and iOS, grant microphone permission. Check the system volume and use headphones to avoid feedback.
+
+CI builds and unit tests cannot prove real microphone/speaker hardware routing: verify a two-device call on the target devices after installation.

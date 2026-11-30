@@ -50,6 +50,8 @@ class _VoiceHomeState extends State<VoiceHome> with WidgetsBindingObserver {
   bool _playbackInitializing = false;
   final _pcmDecoder = Pcm16Decoder();
   String? _error;
+  String? _playbackError;
+  bool _micBusy = false;
   String _engineState = 'Starting local engine';
   bool _micOn = false;
   bool _muted = false;
@@ -104,9 +106,9 @@ class _VoiceHomeState extends State<VoiceHome> with WidgetsBindingObserver {
       _playbackReady = true;
       _playbackTimer?.cancel();
       _playbackTimer = Timer.periodic(const Duration(milliseconds: 10), (_) => _playIncoming());
-      setState(() { _error = null; });
+      setState(() { _playbackError = null; });
     } catch (e) {
-      if (mounted) setState(() => _error = 'Could not initialize the speaker. Check the output device and retry: $e');
+      if (mounted) setState(() => _playbackError = 'Could not initialize the speaker. Check the output device and retry: $e');
     } finally {
       _playbackInitializing = false;
     }
@@ -120,7 +122,7 @@ class _VoiceHomeState extends State<VoiceHome> with WidgetsBindingObserver {
       _playbackTimer?.cancel();
       _playbackReady = false;
       _audioOutput.reset();
-      if (mounted) setState(() => _error = 'Speaker playback stopped: $e');
+      if (mounted) setState(() => _playbackError = 'Speaker playback stopped: $e');
     }
   }
   void _refreshStats() {
@@ -140,15 +142,21 @@ class _VoiceHomeState extends State<VoiceHome> with WidgetsBindingObserver {
   }
   Future<void> _removePeer(String address) async { _engine?.removePeer(address); _refreshStats(); }
   Future<void> _toggleMic() async {
-    if (_micOn) { await _stopMic(); return; }
+    if (_micBusy) return;
+    _micBusy = true;
     try {
+      if (_micOn) { await _stopMic(); return; }
       if (!await _recorder.hasPermission()) { _toast('Microphone permission is required for voice chat.'); return; }
+      if (!mounted) return;
       await _loadInputDevices();
+      if (!mounted) return;
       final stream = await _recorder.startStream(RecordConfig(encoder: AudioEncoder.pcm16bits, sampleRate: 24000, numChannels: 1, device: _selectedInput));
+      if (!mounted) { await _recorder.stop(); return; }
       _micStream = stream.listen(_onMicData, onError: (Object e) { if (mounted) setState(() => _error = 'Microphone: $e'); });
       setState(() { _micOn = true; _muted = false; _error = null; });
       _engine?.setMuted(false);
-    } catch (e) { setState(() => _error = 'Could not start microphone/audio: $e'); }
+    } catch (e) { if (mounted) setState(() => _error = 'Could not start microphone: $e'); }
+    finally { _micBusy = false; }
   }
   Future<void> _loadInputDevices() async {
     try { final devices = await _recorder.listInputDevices(); if (mounted) setState(() => _inputDevices = devices); }
@@ -201,7 +209,7 @@ class _VoiceHomeState extends State<VoiceHome> with WidgetsBindingObserver {
   Widget _mainColumn() => SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
     _heroCard(), const SizedBox(height: 18),
     if (_error != null) _errorCard(_error!),
-    if (_error != null && !_playbackReady) TextButton.icon(onPressed: _setupPlayback, icon: const Icon(Icons.refresh), label: const Text('Retry speaker')),
+    if (_playbackError != null) ...[_errorCard(_playbackError!), TextButton.icon(onPressed: _setupPlayback, icon: const Icon(Icons.refresh), label: const Text('Retry speaker')), const SizedBox(height: 16)],
     if (_error != null) const SizedBox(height: 16),
     if (MediaQuery.sizeOf(context).width < 850) ...[_peerSection(), const SizedBox(height: 18), _networkSection()],
   ]));
