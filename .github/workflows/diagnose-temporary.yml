@@ -16,7 +16,7 @@ jobs:
           python3 - <<'PY'
           import subprocess, re
           for job in (141736817272, 141736817599, 141736817647):
-              proc = subprocess.run(['gh', 'api', f'repos/Hossain343/VoxLocal/actions/jobs/{job}/logs'], text=True, capture_output=True)
+              proc = subprocess.run(['gh', 'api', '--allow-escape-sequences', f'repos/Hossain343/VoxLocal/actions/jobs/{job}/logs'], text=True, capture_output=True)
               if proc.returncode:
                   print('::warning::' + proc.stderr.replace('%', '%25').replace('\n', '%0A'))
                   continue
