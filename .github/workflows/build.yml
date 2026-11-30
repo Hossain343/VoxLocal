@@ -68,6 +68,9 @@ jobs:
         working-directory: voxlocal
         run: flutter create --project-name voxlocal --platforms windows .
       - run: python scripts/prepare_voxlocal_flutter.py windows
+      - name: Test audio and network helpers
+        working-directory: voxlocal
+        run: flutter test
       - name: Build Rust voice engine
         run: cargo build --release -p voxlocal-engine --target x86_64-pc-windows-msvc
       - name: Build and package Windows app

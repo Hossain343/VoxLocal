@@ -3,7 +3,10 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
-import 'package:flutter_pcm_sound/flutter_pcm_sound.dart';
+import 'package:flutter/services.dart';
+import 'audio_output.dart';
+import 'network_address.dart';
+import 'pcm_decoder.dart';
 import 'package:record/record.dart';
 import 'engine.dart';
 
@@ -41,7 +44,11 @@ class _VoiceHomeState extends State<VoiceHome> with WidgetsBindingObserver {
   Timer? _telemetryTimer;
   Timer? _playbackTimer;
   List<Map<String, dynamic>> _peers = [];
-  List<String> _localIps = [];
+  List<({String name, String address})> _localIps = [];
+  ({String name, String address})? _selectedLocalIp;
+  final _audioOutput = AudioOutput();
+  bool _playbackInitializing = false;
+  final _pcmDecoder = Pcm16Decoder();
   String? _error;
   String _engineState = 'Starting local engine';
   bool _micOn = false;
@@ -58,12 +65,22 @@ class _VoiceHomeState extends State<VoiceHome> with WidgetsBindingObserver {
   }
   Future<void> _init() async {
     await _refreshIps();
-    _startEngine(_port);
+    if (mounted) _startEngine(_port);
   }
   Future<void> _refreshIps() async {
     try {
       final interfaces = await NetworkInterface.list(type: InternetAddressType.IPv4, includeLoopback: false);
-      if (mounted) setState(() => _localIps = interfaces.expand((i) => i.addresses).map((a) => a.address).toSet().toList());
+      final addresses = <({String name, String address})>[
+        for (final interface in interfaces)
+          for (final address in interface.addresses)
+            (name: interface.name, address: address.address),
+      ];
+      if (mounted) setState(() {
+        _localIps = addresses;
+        if (!addresses.contains(_selectedLocalIp)) {
+          _selectedLocalIp = addresses.isEmpty ? null : addresses.first;
+        }
+      });
     } catch (_) { }
   }
   void _startEngine(int port) {
@@ -79,22 +96,31 @@ class _VoiceHomeState extends State<VoiceHome> with WidgetsBindingObserver {
     if (mounted) setState(() {});
   }
   Future<void> _setupPlayback() async {
+    if (_playbackInitializing || _playbackReady) return;
+    _playbackInitializing = true;
     try {
-      await FlutterPcmSound.setup(sampleRate: 24000, channelCount: 1);
-      await FlutterPcmSound.setFeedThreshold(480);
-      await FlutterPcmSound.start();
+      await _audioOutput.initialize();
+      if (!mounted) return;
       _playbackReady = true;
       _playbackTimer?.cancel();
       _playbackTimer = Timer.periodic(const Duration(milliseconds: 10), (_) => _playIncoming());
+      setState(() { _error = null; });
     } catch (e) {
-      if (mounted) setState(() => _error = 'Audio output is unavailable on this device: $e');
+      if (mounted) setState(() => _error = 'Could not initialize the speaker. Check the output device and retry: $e');
+    } finally {
+      _playbackInitializing = false;
     }
   }
-  Future<void> _playIncoming() async {
+  void _playIncoming() {
     if (!_playbackReady) return;
-    final samples = _engine?.receivePcm(2400) ?? const <int>[];
-    if (samples.isNotEmpty) {
-      try { await FlutterPcmSound.feed(PcmArrayInt16.fromList(samples)); } catch (_) { }
+    try {
+      final samples = _engine?.receivePcm(2400) ?? const <int>[];
+      _audioOutput.play(samples);
+    } catch (e) {
+      _playbackTimer?.cancel();
+      _playbackReady = false;
+      _audioOutput.reset();
+      if (mounted) setState(() => _error = 'Speaker playback stopped: $e');
     }
   }
   void _refreshStats() {
@@ -106,7 +132,7 @@ class _VoiceHomeState extends State<VoiceHome> with WidgetsBindingObserver {
   }
   Future<void> _addPeer() async {
     final address = _address.text.trim();
-    if (address.isEmpty) return;
+    if (!isValidPeerAddress(address)) { _toast('Enter an IPv4 address and port, for example 192.168.1.24:45890.'); return; }
     if (_engine?.addPeer(address) == true) {
       _address.clear(); _refreshStats();
       _toast('Peer added. Both devices must add the other device.');
@@ -129,19 +155,17 @@ class _VoiceHomeState extends State<VoiceHome> with WidgetsBindingObserver {
     catch (_) { }
   }
   void _onMicData(Uint8List bytes) {
-    if (bytes.length < 2) return;
+    final samples = _pcmDecoder.decode(bytes);
     var sum = 0.0;
-    final samples = <int>[];
-    for (var i = 0; i + 1 < bytes.length; i += 2) {
-      final v = (bytes[i] | (bytes[i + 1] << 8)).toSigned(16);
-      samples.add(v); sum += (v / 32768) * (v / 32768);
+    for (final v in samples) {
+      sum += (v / 32768) * (v / 32768);
     }
     if (samples.isNotEmpty && !_muted && (!_pushToTalk || _pttHeld)) _engine?.sendPcm(samples);
     final rms = samples.isEmpty ? 0.0 : math.sqrt(sum / samples.length);
     if (mounted) setState(() => _level = (_muted ? 0.0 : rms * 3).clamp(0.0, 1.0));
   }
   Future<void> _stopMic() async {
-    await _micStream?.cancel(); _micStream = null;
+    await _micStream?.cancel(); _micStream = null; _pcmDecoder.reset();
     try { await _recorder.stop(); } catch (_) { }
     _engine?.setMuted(true);
     if (mounted) setState(() { _micOn = false; _level = 0; });
@@ -155,7 +179,7 @@ class _VoiceHomeState extends State<VoiceHome> with WidgetsBindingObserver {
   }
   void _toast(String message) { if (!mounted) return; ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message), behavior: SnackBarBehavior.floating)); }
   @override void dispose() {
-    _telemetryTimer?.cancel(); _playbackTimer?.cancel(); _micStream?.cancel(); _recorder.dispose(); _engine?.dispose();
+    _telemetryTimer?.cancel(); _playbackTimer?.cancel(); _audioOutput.dispose(); _micStream?.cancel(); _recorder.dispose(); _engine?.dispose();
     WidgetsBinding.instance.removeObserver(this); _address.dispose(); _portInput.dispose(); super.dispose();
   }
 
@@ -177,6 +201,7 @@ class _VoiceHomeState extends State<VoiceHome> with WidgetsBindingObserver {
   Widget _mainColumn() => SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
     _heroCard(), const SizedBox(height: 18),
     if (_error != null) _errorCard(_error!),
+    if (_error != null && !_playbackReady) TextButton.icon(onPressed: _setupPlayback, icon: const Icon(Icons.refresh), label: const Text('Retry speaker')),
     if (_error != null) const SizedBox(height: 16),
     if (MediaQuery.sizeOf(context).width < 850) ...[_peerSection(), const SizedBox(height: 18), _networkSection()],
   ]));
@@ -206,7 +231,7 @@ class _VoiceHomeState extends State<VoiceHome> with WidgetsBindingObserver {
     return Container(margin: const EdgeInsets.only(bottom: 9), padding: const EdgeInsets.all(15), decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(18), border: Border.all(color: speaking ? _mint.withOpacity(.45) : _line)), child: Row(children: [Container(width: 42, height: 42, decoration: BoxDecoration(shape: BoxShape.circle, color: speaking ? _mint.withOpacity(.13) : const Color(0xFF1D2934)), child: Icon(Icons.person_rounded, color: speaking ? _mint : Colors.white60)), const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(address, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)), const SizedBox(height: 6), Wrap(spacing: 8, runSpacing: 5, crossAxisAlignment: WrapCrossAlignment.center, children: [_statusPill(speaking ? 'SPEAKING' : connected && muted ? 'MUTED' : connected ? 'CONNECTED' : 'WAITING', speaking ? _mint : connected ? const Color(0xFF8FA6B9) : Colors.orangeAccent), Text(rtt > 0 ? '${rtt.toStringAsFixed(0)} ms' : '— ms', style: const TextStyle(color: Colors.white60, fontSize: 11)), Text('${loss.toStringAsFixed(1)}% loss', style: const TextStyle(color: Colors.white38, fontSize: 10))])])), IconButton(tooltip: 'Disconnect', onPressed: () => _removePeer(address), icon: const Icon(Icons.close_rounded, color: Colors.white38, size: 18))]));
   }
   Widget _addPeerCard() => Container(padding: const EdgeInsets.all(15), decoration: BoxDecoration(color: const Color(0xFF0E141B), borderRadius: BorderRadius.circular(18), border: Border.all(color: _line)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('ADD A LAN PEER', style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: 1.1, fontSize: 10, color: Colors.white60)), const SizedBox(height: 11), Row(children: [Expanded(child: TextField(controller: _address, keyboardType: TextInputType.url, autocorrect: false, enableSuggestions: false, onSubmitted: (_) => _addPeer(), decoration: const InputDecoration(hintText: '192.168.1.24:45890', prefixIcon: Icon(Icons.lan_outlined, size: 18)))), const SizedBox(width: 8), SizedBox(height: 50, child: FilledButton(onPressed: _addPeer, style: FilledButton.styleFrom(backgroundColor: _mint, foregroundColor: const Color(0xFF062218), padding: const EdgeInsets.symmetric(horizontal: 15)), child: const Icon(Icons.add_rounded)))]) ]));
-  Widget _networkSection() => Container(padding: const EdgeInsets.all(17), decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(18), border: Border.all(color: _line)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('YOUR LOCAL ADDRESS', style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: 1.1, fontSize: 10, color: Colors.white60)), const SizedBox(height: 9), if (_localIps.isEmpty) const Text('Could not read network interfaces', style: TextStyle(color: Colors.white54, fontSize: 12)) else Wrap(spacing: 6, runSpacing: 6, children: _localIps.map((ip) => _statusPill('$ip:$_port', _mint)).toList()), const SizedBox(height: 14), Row(children: [const Icon(Icons.settings_ethernet_rounded, size: 17, color: Colors.white54), const SizedBox(width: 8), const Expanded(child: Text('Listen on UDP port', style: TextStyle(fontSize: 12, color: Colors.white70))), SizedBox(width: 90, child: TextField(controller: _portInput, keyboardType: TextInputType.number, textAlign: TextAlign.center, decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(vertical: 10)))), const SizedBox(width: 8), IconButton(tooltip: 'Apply port', onPressed: _changePort, icon: const Icon(Icons.check_circle_rounded, color: _mint)) ]), if (_inputDevices.isNotEmpty) ...[const SizedBox(height: 12), DropdownButtonFormField<InputDevice>(value: _selectedInput, isExpanded: true, decoration: const InputDecoration(labelText: 'Microphone input', isDense: true), items: [const DropdownMenuItem<InputDevice>(value: null, child: Text('System default')), ..._inputDevices.map((d) => DropdownMenuItem<InputDevice>(value: d, child: Text(d.label, overflow: TextOverflow.ellipsis)))], onChanged: (device) { if (_micOn) _stopMic(); setState(() => _selectedInput = device); })], const SizedBox(height: 4), Text('Let the other person know your IP and port. Both of you add each other.', style: TextStyle(color: Colors.white.withOpacity(.48), fontSize: 10, height: 1.4))]));
+  Widget _networkSection() => Container(padding: const EdgeInsets.all(17), decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(18), border: Border.all(color: _line)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('YOUR LOCAL ADDRESS', style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: 1.1, fontSize: 10, color: Colors.white60)), const SizedBox(height: 9), if (_localIps.isEmpty) const Text('Could not read network interfaces', style: TextStyle(color: Colors.white54, fontSize: 12)) else ...[DropdownButtonFormField<({String name, String address})>(value: _selectedLocalIp, isExpanded: true, decoration: const InputDecoration(labelText: 'Interface to share', isDense: true), items: _localIps.map((ip) => DropdownMenuItem<({String name, String address})>(value: ip, child: Text('${ip.name} · ${ip.address}', overflow: TextOverflow.ellipsis))).toList(), onChanged: (value) => setState(() => _selectedLocalIp = value)), if (_selectedLocalIp != null) TextButton.icon(onPressed: () { Clipboard.setData(ClipboardData(text: '${_selectedLocalIp!.address}:$_port')); _toast('Address copied'); }, icon: const Icon(Icons.copy, size: 15), label: Text('Copy ${_selectedLocalIp!.address}:$_port'))], const SizedBox(height: 14), Row(children: [const Icon(Icons.settings_ethernet_rounded, size: 17, color: Colors.white54), const SizedBox(width: 8), const Expanded(child: Text('Listen on UDP port', style: TextStyle(fontSize: 12, color: Colors.white70))), SizedBox(width: 90, child: TextField(controller: _portInput, keyboardType: TextInputType.number, textAlign: TextAlign.center, decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(vertical: 10)))), const SizedBox(width: 8), IconButton(tooltip: 'Apply port', onPressed: _changePort, icon: const Icon(Icons.check_circle_rounded, color: _mint)) ]), if (_inputDevices.isNotEmpty) ...[const SizedBox(height: 12), DropdownButtonFormField<InputDevice>(value: _selectedInput, isExpanded: true, decoration: const InputDecoration(labelText: 'Microphone input', isDense: true), items: [const DropdownMenuItem<InputDevice>(value: null, child: Text('System default')), ..._inputDevices.map((d) => DropdownMenuItem<InputDevice>(value: d, child: Text(d.label, overflow: TextOverflow.ellipsis)))], onChanged: (device) { if (_micOn) _stopMic(); setState(() => _selectedInput = device); })], const SizedBox(height: 4), Text('Select the interface on your shared network and send its address to your peer. Listening uses all interfaces; both devices must add each other.', style: TextStyle(color: Colors.white.withOpacity(.48), fontSize: 10, height: 1.4))]));
   Widget _footer() => Row(children: [Icon(Icons.hub_outlined, size: 14, color: Colors.white.withOpacity(.4)), const SizedBox(width: 7), Expanded(child: Text(_engineState, style: TextStyle(fontSize: 10, color: Colors.white.withOpacity(.45)))), const Text('24 kHz PCM · UDP · LAN ONLY', style: TextStyle(fontSize: 9, color: Colors.white38, letterSpacing: .7))]);
   Widget _errorCard(String text) => Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: const Color(0xFF321F1E), border: Border.all(color: const Color(0xFF6B3933)), borderRadius: BorderRadius.circular(14)), child: Row(children: [const Icon(Icons.warning_amber_rounded, color: Color(0xFFFFB59D)), const SizedBox(width: 10), Expanded(child: Text(text, style: const TextStyle(fontSize: 12, color: Color(0xFFFFD9CF))))]));
   Widget _statusPill(String label, Color color) => Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5), decoration: BoxDecoration(color: color.withOpacity(.10), borderRadius: BorderRadius.circular(20)), child: Text(label, overflow: TextOverflow.ellipsis, style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 9, letterSpacing: .4)));

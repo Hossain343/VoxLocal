@@ -23,28 +23,6 @@ if platform in ("all", "android"):
                 text = text.replace("<application", f"{declaration}\n    <application", 1)
         manifest.write_text(text)
 
-    # flutter_pcm_sound 3.3.3 pins API 33, but current AndroidX libraries
-    # require a newer compile SDK. Configure the plugin without modifying the
-    # pub cache; the app's targetSdk and minSdk remain unchanged.
-    gradle = project / "android/build.gradle.kts"
-    if gradle.exists():
-        text = gradle.read_text()
-        marker = "// VoxLocal: update flutter_pcm_sound compile SDK"
-        if marker not in text:
-            text += """
-// VoxLocal: update flutter_pcm_sound compile SDK
-subprojects {
-    if (name == "flutter_pcm_sound") {
-        afterEvaluate {
-            extensions.configure<com.android.build.gradle.LibraryExtension> {
-                compileSdk = 36
-            }
-        }
-    }
-}
-"""
-            gradle.write_text(text)
-
 if platform in ("all", "ios"):
     plist = project / "ios/Runner/Info.plist"
     if plist.exists():
