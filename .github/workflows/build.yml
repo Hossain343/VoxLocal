@@ -80,6 +80,25 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item ../target/x86_64-pc-windows-msvc/release/voxlocal_engine.dll build/windows/x64/runner/Release/voxlocal_engine.dll
           Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath build/voxlocal-windows-x64.zip -Force
+      - name: Build and test Windows installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw "Inno Setup compiler not found: $iscc" }
+          & $iscc scripts/voxlocal-windows.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $installDir = Join-Path $env:RUNNER_TEMP 'VoxLocal-install-test'
+          $installer = Resolve-Path 'voxlocal/build/VoxLocal-Setup-x64.exe'
+          $process = Start-Process -FilePath $installer -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$installDir`"") -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Installer failed with exit code $($process.ExitCode)" }
+          foreach ($file in @('voxlocal.exe', 'voxlocal_engine.dll', 'flutter_windows.dll', 'data/flutter_assets/AssetManifest.bin')) {
+            if (-not (Test-Path (Join-Path $installDir $file))) { throw "Missing installed file: $file" }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voxlocal-windows-installer
+          path: voxlocal/build/VoxLocal-Setup-x64.exe
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: voxlocal-windows-x64
@@ -110,10 +129,12 @@ jobs:
       - name: Build unsigned iOS app
         working-directory: voxlocal
         run: flutter build ios --release --no-codesign
-      - name: Package iOS app bundle
-        run: cd voxlocal/build/ios/iphoneos && zip -r ../../voxlocal-ios-unsigned.zip Runner.app
+      - name: Package and validate unsigned IPA
+        run: |
+          ./scripts/package-voxlocal-ios.sh
+          python3 -c "import zipfile; z = zipfile.ZipFile('voxlocal/build/voxlocal-ios-unsigned.ipa'); assert 'Payload/Runner.app/Runner' in z.namelist(); assert z.testzip() is None"
       - uses: actions/upload-artifact@v4
         with:
           name: voxlocal-ios-unsigned
-          path: voxlocal/build/voxlocal-ios-unsigned.zip
+          path: voxlocal/build/voxlocal-ios-unsigned.ipa
           if-no-files-found: error

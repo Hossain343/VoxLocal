@@ -42,6 +42,7 @@ The `sls-*` crates and `platforms/` files belong to the repository's earlier scr
 
 - Rust stable toolchain (`rustup`/`cargo`).
 - Flutter stable SDK and its platform prerequisites: Android SDK/NDK for Android; Xcode on macOS for iOS; Visual Studio with C++ desktop workload for Windows.
+- Windows installer builds additionally need Inno Setup 6.
 - Android builds additionally need `cargo-ndk` (`cargo install cargo-ndk`). Set `ANDROID_NDK_HOME` to the installed NDK directory.
 
 The scripts generate the standard Flutter platform scaffolding on first run. Generated Flutter files and compiled native libraries are ignored by Git.
@@ -66,7 +67,7 @@ On Windows, in PowerShell with Rust MSVC and Flutter installed:
 .\scripts\build-voxlocal-windows.ps1
 ```
 
-The runner and `voxlocal_engine.dll` are in `voxlocal\build\windows\x64\runner\Release\`. Distribute the whole folder (not just the `.exe`). The first launch can trigger the Windows Defender Firewall prompt.
+The installer is `voxlocal\build\VoxLocal-Setup-x64.exe`. Run it to install the app and its required libraries. The installer is not code-signed, so Windows may show a SmartScreen warning. A portable runner is also available in `voxlocal\build\windows\x64\runner\Release\`; distribute that entire folder, not just `voxlocal.exe`. The first launch can trigger the Windows Defender Firewall prompt.
 
 ### iOS
 
@@ -76,7 +77,9 @@ On macOS with Xcode and Flutter installed:
 ./scripts/build-voxlocal-ios.sh
 ```
 
-This produces an unsigned device app at `voxlocal/build/ios/iphoneos/Runner.app`. To install on a phone, open `voxlocal/ios/Runner.xcworkspace` in Xcode, select a signing team and bundle identifier, then archive/deploy. App Store distribution and signed IPA export require your Apple signing credentials; CI intentionally produces an unsigned build.
+This produces `voxlocal/build/voxlocal-ios-unsigned.ipa`, containing the device app in the standard `Payload/Runner.app` layout. It is **not signed or directly installable**: it must be signed with an Apple development/distribution certificate and an appropriate provisioning profile before installation. Alternatively, open `voxlocal/ios/Runner.xcworkspace` in Xcode, select a signing team and bundle identifier, then archive/deploy. App Store distribution and signed IPA export require your Apple signing credentials; CI intentionally produces an unsigned IPA.
+
+GitHub Actions wraps each uploaded artifact in a ZIP for download. Extract that outer ZIP to get the `.ipa`, Windows installer `.exe`, or Android `.apk`.
 
 ### Manual commands
 
