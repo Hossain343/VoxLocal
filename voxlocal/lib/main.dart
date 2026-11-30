@@ -138,7 +138,7 @@ class _VoiceHomeState extends State<VoiceHome> with WidgetsBindingObserver {
     }
     if (samples.isNotEmpty && !_muted && (!_pushToTalk || _pttHeld)) _engine?.sendPcm(samples);
     final rms = samples.isEmpty ? 0.0 : math.sqrt(sum / samples.length);
-    if (mounted) setState(() => _level = (_muted ? 0 : rms * 3).clamp(0.0, 1.0));
+    if (mounted) setState(() => _level = (_muted ? 0.0 : rms * 3).clamp(0.0, 1.0));
   }
   Future<void> _stopMic() async {
     await _micStream?.cancel(); _micStream = null;
@@ -167,7 +167,7 @@ class _VoiceHomeState extends State<VoiceHome> with WidgetsBindingObserver {
           _header(wide), const SizedBox(height: 28),
           Expanded(child: wide ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(flex: 6, child: _mainColumn()), const SizedBox(width: 22), Expanded(flex: 4, child: _sideColumn())]) : _mainColumn()),
           const SizedBox(height: 16), _footer(),
-        ])))));
+        ]))))));
   }
   Widget _header(bool wide) => Row(children: [
     Container(width: 44, height: 44, decoration: BoxDecoration(color: _mint.withOpacity(.12), borderRadius: BorderRadius.circular(15)), child: const Icon(Icons.graphic_eq_rounded, color: _mint, size: 25)),

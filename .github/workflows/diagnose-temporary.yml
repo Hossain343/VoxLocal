@@ -21,12 +21,7 @@ jobs:
                   print('::warning::' + proc.stderr.replace('%', '%25').replace('\n', '%0A'))
                   continue
               data = proc.stdout
-              lines = data.splitlines()
-              hits = [i for i, line in enumerate(lines) if re.search(r'error|exception|failed|could not|because', line, re.I)]
-              selected = set()
-              for i in hits:
-                  selected.update(range(max(0, i-3), min(len(lines), i+5)))
-              result = '\n'.join(lines[i] for i in sorted(selected))[-45000:]
+              result = '\n'.join(data.splitlines()[-100:])[-50000:]
               result = result.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
               print(f'::warning title=Job {job}::{result}')
           PY
