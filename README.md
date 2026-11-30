@@ -11,12 +11,12 @@
 - Mono 24 kHz PCM16 audio, split into 10 ms packets; PCM is the cross-platform baseline (Opus is not currently negotiated or implemented).
 - Live peer state (waiting, connected, muted, speaking), round-trip time, jitter estimate, and packet-loss estimate.
 - Microphone enable/stop, input-device selection where supported, mute, push-to-talk, live level meter, and local IP/port display.
-- Flutter UI for Android, iOS, and Windows, with platform microphone/network permissions and build workflows.
+- Flutter UI for Android, iOS, and Windows, with platform microphone/network permissions and build workflows. Microphone capture uses `record`; speaker playback uses the native SoLoud real-time PCM stream (Windows, Android and iOS).
 
 ## How to connect
 
 1. Put all devices on the **same Wi-Fi or hotspot**. Guest/client isolation must be off. A VPN can interfere with local routing.
-2. Start VoxLocal on each device. The app shows its IPv4 address and listening UDP port (default `45890`). The address list can contain several interfaces; choose the one belonging to the shared LAN.
+2. Start VoxLocal on each device. The app shows its IPv4 address and listening UDP port (default `45890`). The interface selector is for choosing the address to share (the engine listens on all interfaces); choose the Wi-Fi or Ethernet interface belonging to the shared LAN, then copy its IP and port.
 3. On each device, enter the other participant's `IP:port`, such as `192.168.1.24:45890`, and tap **+**. For a group, every participant adds every other participant. Audio is sent directly to the configured peers.
 4. Tap **Enable microphone** and grant microphone permission. Choose **Mute** or **PTT mode** as needed. In PTT mode, hold **HOLD TO TALK** to transmit.
 5. If the default UDP port is occupied, change **Listen on UDP port** before adding peers, then tell all participants the new port.
@@ -42,6 +42,7 @@ The `sls-*` crates and `platforms/` files belong to the repository's earlier scr
 
 - Rust stable toolchain (`rustup`/`cargo`).
 - Flutter stable SDK and its platform prerequisites: Android SDK/NDK for Android; Xcode on macOS for iOS; Visual Studio with C++ desktop workload for Windows.
+- Windows installer builds additionally need Inno Setup 6.
 - Android builds additionally need `cargo-ndk` (`cargo install cargo-ndk`). Set `ANDROID_NDK_HOME` to the installed NDK directory.
 
 The scripts generate the standard Flutter platform scaffolding on first run. Generated Flutter files and compiled native libraries are ignored by Git.
@@ -66,7 +67,7 @@ On Windows, in PowerShell with Rust MSVC and Flutter installed:
 .\scripts\build-voxlocal-windows.ps1
 ```
 
-The runner and `voxlocal_engine.dll` are in `voxlocal\build\windows\x64\runner\Release\`. Distribute the whole folder (not just the `.exe`). The first launch can trigger the Windows Defender Firewall prompt.
+The installer is `voxlocal\build\VoxLocal-Setup-x64.exe`. Run it to install the app and its required libraries. The installer is not code-signed, so Windows may show a SmartScreen warning. A portable runner is also available in `voxlocal\build\windows\x64\runner\Release\`; distribute that entire folder, not just `voxlocal.exe`. The first launch can trigger the Windows Defender Firewall prompt.
 
 ### iOS
 
@@ -76,7 +77,9 @@ On macOS with Xcode and Flutter installed:
 ./scripts/build-voxlocal-ios.sh
 ```
 
-This produces an unsigned device app at `voxlocal/build/ios/iphoneos/Runner.app`. To install on a phone, open `voxlocal/ios/Runner.xcworkspace` in Xcode, select a signing team and bundle identifier, then archive/deploy. App Store distribution and signed IPA export require your Apple signing credentials; CI intentionally produces an unsigned build.
+This produces `voxlocal/build/voxlocal-ios-unsigned.ipa`, containing the device app in the standard `Payload/Runner.app` layout. It is **not signed or directly installable**: it must be signed with an Apple development/distribution certificate and an appropriate provisioning profile before installation. Alternatively, open `voxlocal/ios/Runner.xcworkspace` in Xcode, select a signing team and bundle identifier, then archive/deploy. App Store distribution and signed IPA export require your Apple signing credentials; CI intentionally produces an unsigned IPA.
+
+GitHub Actions wraps each uploaded artifact in a ZIP for download. Extract that outer ZIP to get the `.ipa`, Windows installer `.exe`, or Android `.apk`.
 
 ### Manual commands
 
@@ -110,3 +113,9 @@ There is no Opus codec yet: this implementation deliberately uses PCM16 to keep 
 ## License
 
 MIT (see workspace crate manifests and repository history).
+
+### Audio troubleshooting
+
+Speaker playback initializes when the app starts. If no output device is available, select an active system output and use **Retry speaker**. Enable the microphone and grant OS permission; both peers must enter each other's explicit IPv4 address and UDP port. On Windows, check system microphone privacy settings as well as the selected input device. On Android and iOS, grant microphone permission. Check the system volume and use headphones to avoid feedback.
+
+CI builds and unit tests cannot prove real microphone/speaker hardware routing: verify a two-device call on the target devices after installation.

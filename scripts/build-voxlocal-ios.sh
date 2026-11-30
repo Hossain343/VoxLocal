@@ -14,4 +14,4 @@ cp target/aarch64-apple-ios/release/libvoxlocal_engine.a voxlocal/ios/Runner/lib
 cd voxlocal
 flutter pub get
 flutter build ios --release --no-codesign
-printf '\niOS app: %s\n' "$ROOT/voxlocal/build/ios/iphoneos/Runner.app"
+"$ROOT/scripts/package-voxlocal-ios.sh"
