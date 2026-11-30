@@ -2,7 +2,6 @@
 """Apply VoxLocal platform permissions and Rust linker settings after flutter create."""
 from pathlib import Path
 import plistlib
-import re
 import sys
 
 root = Path(__file__).resolve().parents[1]
@@ -36,13 +35,12 @@ if platform in ("all", "ios"):
         )
         plist.write_bytes(plistlib.dumps(values, sort_keys=False))
 
-    project_file = project / "ios/Runner.xcodeproj/project.pbxproj"
-    if project_file.exists():
-        text = project_file.read_text()
-        if "-force_load" not in text:
-            text = re.sub(
-                r"OTHER_LDFLAGS = (.*?);",
-                r'OTHER_LDFLAGS = \1 "-force_load $(SRCROOT)/libvoxlocal_engine.a";',
-                text,
-            )
-            project_file.write_text(text)
+    # Flutter's Xcode configurations include these xcconfig files. Force-load
+    # the static archive so Dart FFI can find its exported symbols at runtime.
+    flag = 'OTHER_LDFLAGS = $(inherited) -force_load "$(SRCROOT)/Runner/libvoxlocal_engine.a"'
+    for config in ("Debug.xcconfig", "Release.xcconfig"):
+        path = project / "ios/Flutter" / config
+        if path.exists():
+            text = path.read_text()
+            if flag not in text:
+                path.write_text(text.rstrip() + "\n" + flag + "\n")

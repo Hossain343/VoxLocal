@@ -21,7 +21,9 @@ jobs:
                   print('::warning::' + proc.stderr.replace('%', '%25').replace('\n', '%0A'))
                   continue
               data = proc.stdout
-              result = '\n'.join(data.splitlines()[-15:])[-50000:]
+              lines = data.splitlines()
+              hits = [i for i, line in enumerate(lines) if '##[error]' in line or 'outcome=failure' in line or 'Failed to build iOS app' in line]
+              result = '\n'.join(line for i in hits[-2:] for line in lines[max(0,i-8):i+5])[-3500:]
               result = result.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
               print(f'::warning title=Job {job}::{result}')
           PY
