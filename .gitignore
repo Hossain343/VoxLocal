@@ -28,3 +28,7 @@ voxlocal/windows/flutter/ephemeral/
 voxlocal/macos/Flutter/ephemeral/
 
 .DS_Store
+
+# Python test artifacts
+__pycache__/
+*.py[cod]
