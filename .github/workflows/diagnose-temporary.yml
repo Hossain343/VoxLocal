@@ -1,0 +1,25 @@
+name: Build diagnostics
+on:
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  logs:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import subprocess
+          jobs = (141819110060,)
+          for job in jobs:
+              result = subprocess.run(['gh', 'api', '--allow-escape-sequences', f'repos/Hossain343/VoxLocal/actions/jobs/{job}/logs'], capture_output=True, text=True)
+              lines = result.stdout.splitlines()
+              matches = [i for i, line in enumerate(lines) if 'failed' in line.lower() or 'error' in line.lower()]
+              for index in matches[-4:]:
+                  text = '\n'.join(lines[max(0,index-6):index+3])[-3500:]
+                  text = text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+                  print(f'::warning title=Job {job}::{text}')
+          PY
