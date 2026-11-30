@@ -7,6 +7,22 @@ import unittest
 
 
 class PrepareFlutterTest(unittest.TestCase):
+    def test_android_plugin_sdk_configuration_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            (root / 'scripts').mkdir()
+            shutil.copy(pathlib.Path(__file__).resolve().parents[1] / 'scripts/prepare_voxlocal_flutter.py', root / 'scripts')
+            android = root / 'voxlocal/android'
+            android.mkdir(parents=True)
+            gradle = android / 'build.gradle.kts'
+            gradle.write_text('allprojects { repositories { google() } }\n')
+            for _ in range(2):
+                subprocess.run(['python3', str(root / 'scripts/prepare_voxlocal_flutter.py'), 'android'], check=True)
+            text = gradle.read_text()
+            self.assertEqual(text.count('// VoxLocal: update flutter_pcm_sound compile SDK'), 1)
+            self.assertIn('if (name == "flutter_pcm_sound")', text)
+            self.assertIn('compileSdk = 36', text)
+
     def test_ios_configuration_is_idempotent(self):
         with tempfile.TemporaryDirectory() as temp:
             root = pathlib.Path(temp)
