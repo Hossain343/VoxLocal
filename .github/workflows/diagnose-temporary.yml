@@ -1,0 +1,28 @@
+name: Diagnose previous build
+on:
+  push:
+    branches: ['arena/195d40e1-voxlocal']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  logs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report failure details
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import subprocess, re
+          for job in (141736817272, 141736817599, 141736817647):
+              data = subprocess.check_output(['gh', 'api', f'repos/Hossain343/VoxLocal/actions/jobs/{job}/logs'], text=True)
+              lines = data.splitlines()
+              hits = [i for i, line in enumerate(lines) if re.search(r'error|exception|failed|could not|because', line, re.I)]
+              selected = set()
+              for i in hits:
+                  selected.update(range(max(0, i-3), min(len(lines), i+5)))
+              result = '\n'.join(lines[i] for i in sorted(selected))[-45000:]
+              result = result.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print(f'::warning title=Job {job}::{result}')
+          PY
